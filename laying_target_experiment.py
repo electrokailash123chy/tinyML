@@ -9,17 +9,25 @@ import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix, f1_score
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import StandardScaler
-from tensorflow.keras.callbacks import EarlyStopping
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
 from tensorflow.keras.layers import (
+    Add,
+    Activation,
+    BatchNormalization,
+    Concatenate,
     Conv1D,
     Dense,
     Dropout,
     GlobalAveragePooling1D,
+    GlobalMaxPooling1D,
     Input,
     MaxPooling1D,
+    Multiply,
+    Reshape,
+    SeparableConv1D,
 )
 from tensorflow.keras.losses import CategoricalCrossentropy
-from tensorflow.keras.models import Sequential
+from tensorflow.keras.models import Model
 from tensorflow.keras.utils import to_categorical
 
 
@@ -29,7 +37,7 @@ DATASET_DIR = PROJECT_DIR / "UCI HAR Dataset"
 TRAIN_SIGNALS_DIR = DATASET_DIR / "train" / "Inertial Signals"
 TEST_SIGNALS_DIR = DATASET_DIR / "test" / "Inertial Signals"
 FLOAT32_MODEL_PATH = RESULTS_DIR / "har_9axis_1dcnn_float32.tflite"
-INT8_MODEL_PATH = RESULTS_DIR / "har_9axis_1dcnn_int8.tflite"
+INT8_MODEL_PATH = RESULTS_DIR / "har_9axis_1dcnn_upgraded_int8.tflite"
 ACTIVITY_NAMES = [
     "WALKING",
     "WALKING_UPSTAIRS",
@@ -61,24 +69,77 @@ def load_windows(signals_dir, split):
 
 
 def build_model():
-    model = Sequential(
-        [
-            Input(shape=(128, 9)),
-            Conv1D(32, kernel_size=5, activation="relu"),
-            MaxPooling1D(pool_size=2),
-            Conv1D(64, kernel_size=5, activation="relu"),
-            GlobalAveragePooling1D(),
-            Dense(64, activation="relu"),
-            Dropout(0.3),
-            Dense(6, activation="softmax"),
-        ]
-    )
+    inputs = Input(shape=(128, 9))
+    x = Conv1D(
+        32, kernel_size=5, padding="same", use_bias=False
+    )(inputs)
+    x = BatchNormalization()(x)
+    x = Activation("relu")(x)
+
+    channels = int(x.shape[-1])
+    attention = GlobalAveragePooling1D()(x)
+    attention = Dense(channels // 4, activation="relu")(attention)
+    attention = Dense(channels, activation="sigmoid")(attention)
+    attention = Reshape((1, channels))(attention)
+    x = Multiply()([x, attention])
+    x = MaxPooling1D(pool_size=2)(x)
+
+    shortcut = Conv1D(
+        64, kernel_size=1, padding="same", use_bias=False
+    )(x)
+    shortcut = BatchNormalization()(shortcut)
+
+    residual = SeparableConv1D(
+        64, kernel_size=3, padding="same", use_bias=False
+    )(x)
+    residual = BatchNormalization()(residual)
+    residual = Activation("relu")(residual)
+    residual = SeparableConv1D(
+        64, kernel_size=3, padding="same", use_bias=False
+    )(residual)
+    residual = BatchNormalization()(residual)
+    channels = int(residual.shape[-1])
+    attention = GlobalAveragePooling1D()(residual)
+    attention = Dense(channels // 8, activation="relu")(attention)
+    attention = Dense(channels, activation="sigmoid")(attention)
+    attention = Reshape((1, channels))(attention)
+    residual = Multiply()([residual, attention])
+    x = Add()([shortcut, residual])
+    x = Activation("relu")(x)
+
+    average_features = GlobalAveragePooling1D()(x)
+    maximum_features = GlobalMaxPooling1D()(x)
+    x = Concatenate()([average_features, maximum_features])
+    x = Dropout(0.4)(x)
+    x = Dense(64, activation="relu")(x)
+    outputs = Dense(6, activation="softmax")(x)
+    model = Model(inputs=inputs, outputs=outputs)
+    if model.count_params() >= 25_000:
+        raise ValueError(
+            f"Model has {model.count_params()} parameters; expected fewer than 25,000."
+        )
+
     model.compile(
-        optimizer="adam",
-        loss=CategoricalCrossentropy(label_smoothing=0.1),
+        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
+        loss=CategoricalCrossentropy(label_smoothing=0.05),
         metrics=["accuracy"],
     )
     return model
+
+
+def training_callbacks(monitor):
+    return [
+        ReduceLROnPlateau(
+            monitor=monitor,
+            factor=0.5,
+            patience=5,
+        ),
+        EarlyStopping(
+            monitor=monitor,
+            patience=12,
+            restore_best_weights=True,
+        ),
+    ]
 
 
 def convert_to_int8(model, representative_data):
@@ -177,9 +238,11 @@ def save_confusion_matrix(matrix, model_name, normalize=False):
 def save_classification_artifacts(
     model_name, matrix, report, report_data
 ):
-    report_path = RESULTS_DIR / f"{model_name.lower()}_classification_report.txt"
+    artifact_prefix = f"upgraded_{model_name.lower()}"
+    report_path = RESULTS_DIR / f"{artifact_prefix}_classification_report.txt"
+    report_label = f"upgraded {model_name}"
     report_path.write_text(
-        f"Official UCI HAR test classification report ({model_name})\n\n"
+        f"Official UCI HAR test classification report ({report_label})\n\n"
         f"{report.rstrip()}\n",
         encoding="utf-8",
     )
@@ -195,14 +258,14 @@ def save_classification_artifacts(
                 "support": int(activity_scores["support"]),
             }
         )
-    with (RESULTS_DIR / f"{model_name.lower()}_class_metrics.csv").open(
+    with (RESULTS_DIR / f"{artifact_prefix}_class_metrics.csv").open(
         "w", newline="", encoding="utf-8"
     ) as output_file:
         writer = csv.DictWriter(output_file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
 
-    with (RESULTS_DIR / f"{model_name.lower()}_confusion_matrix.csv").open(
+    with (RESULTS_DIR / f"{artifact_prefix}_confusion_matrix.csv").open(
         "w", newline="", encoding="utf-8"
     ) as output_file:
         writer = csv.writer(output_file)
@@ -210,8 +273,8 @@ def save_classification_artifacts(
         for activity, row in zip(ACTIVITY_NAMES, matrix):
             writer.writerow([activity, *row.tolist()])
 
-    save_confusion_matrix(matrix, model_name)
-    save_confusion_matrix(matrix, model_name, normalize=True)
+    save_confusion_matrix(matrix, artifact_prefix)
+    save_confusion_matrix(matrix, artifact_prefix, normalize=True)
 
 
 def save_comparison_graphs(
@@ -344,13 +407,7 @@ def main():
         validation_data=(X_val, y_val_one_hot),
         epochs=30,
         batch_size=64,
-        callbacks=[
-            EarlyStopping(
-                monitor="val_loss",
-                patience=5,
-                restore_best_weights=True,
-            )
-        ],
+        callbacks=training_callbacks("val_loss"),
         verbose=0,
     )
     val_predictions = np.argmax(model.predict(X_val, verbose=0), axis=1)
@@ -399,6 +456,7 @@ def main():
         y_all_one_hot,
         epochs=30,
         batch_size=64,
+        callbacks=training_callbacks("loss"),
         verbose=0,
     )
     float32_converter = tf.lite.TFLiteConverter.from_keras_model(final_model)
@@ -495,7 +553,8 @@ def main():
             "9-channel 1D CNN float32 and int8 results",
             "Input: body acceleration, body gyroscope, and total acceleration",
             "Training: 30 epochs, batch size 64",
-            "Loss: categorical cross-entropy, label_smoothing=0.1",
+            "Loss: categorical cross-entropy, label_smoothing=0.05",
+            f"Trainable and non-trainable parameters: {final_model.count_params()}",
             "Output: softmax",
             "Quantization: full integer int8 with representative training data",
             "",

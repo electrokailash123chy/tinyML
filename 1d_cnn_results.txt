@@ -1,72 +1,73 @@
 9-channel 1D CNN float32 and int8 results
 Input: body acceleration, body gyroscope, and total acceleration
 Training: 30 epochs, batch size 64
-Loss: categorical cross-entropy, label_smoothing=0.1
+Loss: categorical cross-entropy, label_smoothing=0.05
+Trainable and non-trainable parameters: 21110
 Output: softmax
 Quantization: full integer int8 with representative training data
 
 TFLite model comparison:
-float32: input=float32, output=float32, size=69.0 KiB (har_9axis_1dcnn_float32.tflite)
-int8: input=int8, output=int8, size=26.2 KiB (har_9axis_1dcnn_int8.tflite)
-int8 file-size reduction: 62.0%
+float32: input=float32, output=float32, size=95.4 KiB (har_9axis_1dcnn_float32.tflite)
+int8: input=int8, output=int8, size=49.5 KiB (har_9axis_1dcnn_upgraded_int8.tflite)
+int8 file-size reduction: 48.1%
 
 
-Subject-held-out validation report (best epoch 4):
+Subject-held-out validation report (best epoch 9):
                     precision    recall  f1-score   support
 
-           WALKING       0.98      0.99      0.98       338
-  WALKING_UPSTAIRS       0.99      0.98      0.98       276
+           WALKING       1.00      0.98      0.99       338
+  WALKING_UPSTAIRS       0.98      1.00      0.99       276
 WALKING_DOWNSTAIRS       1.00      1.00      1.00       242
-           SITTING       0.89      0.99      0.94       293
-          STANDING       0.99      0.89      0.94       321
+           SITTING       0.94      0.99      0.96       293
+          STANDING       0.99      0.94      0.97       321
             LAYING       1.00      1.00      1.00       331
 
-          accuracy                           0.97      1801
-         macro avg       0.97      0.97      0.97      1801
-      weighted avg       0.97      0.97      0.97      1801
+          accuracy                           0.98      1801
+         macro avg       0.98      0.98      0.98      1801
+      weighted avg       0.98      0.98      0.98      1801
 
-Official test comparison: float32 accuracy=0.9304, macro F1=0.9316; int8 accuracy=0.9345, macro F1=0.9355
+Official test comparison: float32 accuracy=0.9467, macro F1=0.9469; int8 accuracy=0.9444, macro F1=0.9445
 
 Official test float32 classification report:
                     precision    recall  f1-score   support
 
-           WALKING       0.99      1.00      0.99       496
-  WALKING_UPSTAIRS       0.98      0.95      0.97       471
-WALKING_DOWNSTAIRS       0.95      1.00      0.97       420
-           SITTING       0.81      0.83      0.82       491
-          STANDING       0.86      0.82      0.84       532
+           WALKING       1.00      0.99      0.99       496
+  WALKING_UPSTAIRS       0.99      0.95      0.97       471
+WALKING_DOWNSTAIRS       0.94      1.00      0.97       420
+           SITTING       0.92      0.81      0.86       491
+          STANDING       0.86      0.93      0.89       532
             LAYING       0.99      1.00      1.00       537
 
-          accuracy                           0.93      2947
-         macro avg       0.93      0.93      0.93      2947
-      weighted avg       0.93      0.93      0.93      2947
+          accuracy                           0.95      2947
+         macro avg       0.95      0.95      0.95      2947
+      weighted avg       0.95      0.95      0.95      2947
 
 Official test int8 classification report:
                     precision    recall  f1-score   support
 
-           WALKING       0.99      1.00      0.99       496
-  WALKING_UPSTAIRS       0.98      0.94      0.96       471
-WALKING_DOWNSTAIRS       0.95      1.00      0.98       420
-           SITTING       0.83      0.84      0.83       491
-          STANDING       0.86      0.84      0.85       532
+           WALKING       1.00      0.99      0.99       496
+  WALKING_UPSTAIRS       0.99      0.95      0.97       471
+WALKING_DOWNSTAIRS       0.94      1.00      0.97       420
+           SITTING       0.92      0.80      0.85       491
+          STANDING       0.84      0.93      0.89       532
             LAYING       0.99      1.00      1.00       537
 
-          accuracy                           0.93      2947
-         macro avg       0.94      0.94      0.94      2947
-      weighted avg       0.93      0.93      0.93      2947
+          accuracy                           0.94      2947
+         macro avg       0.95      0.94      0.94      2947
+      weighted avg       0.95      0.94      0.94      2947
 
 Official test float32 confusion matrix (rows=true, columns=predicted):
-[[494   1   1   0   0   0]
- [  4 446  21   0   0   0]
+[[491   2   3   0   0   0]
+ [  0 447  24   0   0   0]
  [  0   0 420   0   0   0]
- [  0   5   0 408  73   5]
- [  0   1   0  94 437   0]
+ [  0   4   0 400  83   4]
+ [  1   0   0  36 495   0]
  [  0   0   0   0   0 537]]
 
 Official test int8 confusion matrix (rows=true, columns=predicted):
-[[494   1   1   0   0   0]
- [  5 445  20   1   0   0]
+[[491   2   3   0   0   0]
+ [  0 447  24   0   0   0]
  [  0   0 420   0   0   0]
- [  0   5   0 410  71   5]
- [  0   1   0  83 448   0]
+ [  0   4   0 391  92   4]
+ [  1   0   0  34 497   0]
  [  0   0   0   0   0 537]]
