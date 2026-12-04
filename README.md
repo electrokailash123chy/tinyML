@@ -125,6 +125,50 @@ The upgraded residual-SE model's exact test scores are 0.9467/0.9469
 KiB versus 95.4 KiB for float32. All results are empirical and may vary across
 TensorFlow versions, hardware, and dataset changes.
 
+## SITTING weighting and seed robustness
+
+The original comparison above uses seed 42. To check seed sensitivity and
+reduce SITTING-to-STANDING errors, [`sitting_bias_experiment.py`](./sitting_bias_experiment.py)
+trains the upgraded and depthwise-separable models with seeds 42, 43, and 44.
+It tests SITTING sample-loss weights of 1.0, 1.1, 1.2, and 1.3 on the fixed
+subject-held-out validation split. The selected weight is shared by both
+architectures and is chosen only from validation: mean SITTING F1 must improve
+and mean macro F1 may not fall by more than 0.005. The official test set is
+used only for the final measurements below. Means and sample standard
+deviations are reported over the three seeds.
+
+The validation sweep selected a SITTING weight of **1.1**. On validation, this
+raised mean SITTING F1 from 0.9454 to 0.9569 and mean macro F1 from 0.9756 to
+0.9786. The test-set averages show smaller but consistent SITTING F1 gains:
+
+| Architecture | SITTING weight | Float32 accuracy | Float32 macro F1 | Float32 SITTING F1 | Int8 accuracy | Int8 macro F1 | Int8 SITTING F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Upgraded residual-SE CNN | 1.0 | 0.9425 ± 0.0058 | 0.9425 ± 0.0060 | 0.8609 ± 0.0056 | 0.9404 ± 0.0060 | 0.9404 ± 0.0061 | 0.8511 ± 0.0039 |
+| Upgraded residual-SE CNN | 1.1 | 0.9454 ± 0.0090 | 0.9453 ± 0.0093 | 0.8717 ± 0.0101 | 0.9437 ± 0.0094 | 0.9436 ± 0.0096 | 0.8653 ± 0.0036 |
+| Depthwise-separable CNN | 1.0 | 0.9313 ± 0.0004 | 0.9320 ± 0.0004 | 0.8248 ± 0.0036 | 0.9302 ± 0.0020 | 0.9308 ± 0.0022 | 0.8202 ± 0.0058 |
+| Depthwise-separable CNN | 1.1 | 0.9332 ± 0.0045 | 0.9337 ± 0.0047 | 0.8306 ± 0.0034 | 0.9317 ± 0.0070 | 0.9321 ± 0.0070 | 0.8273 ± 0.0093 |
+
+Weighting 1.1 improved mean SITTING F1 for both models, but the gains are
+modest and the upgraded model varies more across seeds than the depthwise
+model. The original seed-42 comparison remains unchanged. Per-seed metrics,
+validation results, and the selected weight are saved in
+`final_results/sitting_bias_experiment/`.
+
+Run the robustness and weighting experiments with:
+
+```powershell
+python sitting_bias_experiment.py
+```
+
+### Real-device speed and RAM
+
+Real-device latency and peak RAM have not yet been measured. The current
+environment has only a CPU runtime and no connected device or device
+benchmarking toolchain, so host timings would not be a valid substitute.
+Device measurements are deferred until deployment; benchmark the same float32
+and int8 TFLite models on the selected target with a consistent warm-up and
+repeated-inference protocol.
+
 ## Full classification reports and confusion matrices
 
 The following tables reproduce the four saved official-test classification

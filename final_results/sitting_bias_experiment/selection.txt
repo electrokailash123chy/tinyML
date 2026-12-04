@@ -1,0 +1,5 @@
+SITTING weighting was selected using only subject-held-out validation results from the upgraded model.
+Seeds: 42, 43, 44
+Candidate SITTING weights: 1.0, 1.1, 1.2, 1.3
+Selection rule: improve mean validation SITTING F1 without reducing mean validation macro F1 by more than 0.005.
+Selected SITTING weight: 1.1
