@@ -1,0 +1,61 @@
+CNN-GRU: float32 and full-int8 results
+Input: 128 time steps x 9 UCI HAR inertial channels
+Architecture: Conv1D(32, kernel_size=5) -> max pool (32) -> GRU(64, unroll=True, 4 steps) -> Dense classifier
+Fair-comparison setup: seed 42, subject split random_state=42, StandardScaler, Adam 1e-3, label_smoothing=0.05, batch size 64, maximum 30 epochs
+Parameters: 24934
+Final fit stopped after 30 epochs
+Quantization: full integer int8 with representative training data
+
+TFLite model comparison:
+float32: input=float32, output=float32, size=116.2 KiB (har_9axis_cnn_gru_float32.tflite)
+int8: input=int8, output=int8, size=91.3 KiB (har_9axis_cnn_gru_int8.tflite)
+int8 file-size reduction: 21.4%
+
+Subject-held-out validation report (best epoch 7):
+                    precision    recall  f1-score   support
+
+           WALKING       0.99      0.99      0.99       338
+  WALKING_UPSTAIRS       0.98      1.00      0.99       276
+WALKING_DOWNSTAIRS       1.00      0.98      0.99       242
+           SITTING       0.96      0.96      0.96       293
+          STANDING       0.96      0.96      0.96       321
+            LAYING       1.00      1.00      1.00       331
+
+          accuracy                           0.98      1801
+         macro avg       0.98      0.98      0.98      1801
+      weighted avg       0.98      0.98      0.98      1801
+
+Official test comparison:
+float32 accuracy=0.9460, macro F1=0.9459
+int8 accuracy=0.9399, macro F1=0.9397
+
+Official test float32 classification report:
+                    precision    recall  f1-score   support
+
+           WALKING       0.99      0.96      0.97       496
+  WALKING_UPSTAIRS       0.94      0.96      0.95       471
+WALKING_DOWNSTAIRS       0.96      0.99      0.97       420
+           SITTING       0.97      0.80      0.88       491
+          STANDING       0.85      0.97      0.91       532
+            LAYING       0.99      1.00      1.00       537
+
+          accuracy                           0.95      2947
+         macro avg       0.95      0.95      0.95      2947
+      weighted avg       0.95      0.95      0.95      2947
+
+Official test int8 classification report:
+                    precision    recall  f1-score   support
+
+           WALKING       0.98      0.95      0.97       496
+  WALKING_UPSTAIRS       0.94      0.96      0.95       471
+WALKING_DOWNSTAIRS       0.96      0.99      0.97       420
+           SITTING       0.96      0.77      0.86       491
+          STANDING       0.83      0.97      0.90       532
+            LAYING       0.99      1.00      1.00       537
+
+          accuracy                           0.94      2947
+         macro avg       0.95      0.94      0.94      2947
+      weighted avg       0.94      0.94      0.94      2947
+
+Comparison context: the existing 9-axis model uses the same train/validation/test protocol and training settings; its architecture differs.
+Existing upgraded reference test metrics: float32 accuracy=0.9467, macro F1=0.9469; int8 accuracy=0.9444, macro F1=0.9445.

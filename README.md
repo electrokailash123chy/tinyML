@@ -1,10 +1,10 @@
 # TinyML UCI-HAR Activity Recognition
 
-This project trains a compact 1D convolutional neural network on the 9-axis
+This project compares compact 1D CNN and CNN-GRU architectures on the 9-axis
 inertial-signal version of the UCI Human Activity Recognition (UCI-HAR) dataset.
-It evaluates a float32 model and a fully integer-quantized int8 TensorFlow Lite
-model, with particular attention to distinguishing **SITTING** from
-**STANDING** while keeping the network small enough for TinyML deployment.
+Each architecture has float32 and fully integer-quantized int8 TensorFlow Lite
+exports, with particular attention to distinguishing **SITTING** from
+**STANDING** and model size for TinyML deployment.
 
 ## Dataset and input
 
@@ -16,6 +16,7 @@ time steps with 9 channels:
 1. `body_acc_x`
 2. `body_acc_y`
 3. `body_acc_z`
+
 4. `body_gyro_x`
 5. `body_gyro_y`
 6. `body_gyro_z`
@@ -100,27 +101,141 @@ the interpreter's input scale and zero point before inference.
 
 ## Results
 
-The following are official UCI-HAR test-set results. The baseline columns are
-the existing reports; the upgraded columns are from the residual SE model.
-Per-class F1 and report-level accuracy are rounded to two decimals in the
-classification reports.
+The table compares all four architectures on the official UCI-HAR test set
+(2,947 windows, six classes). Metrics are accuracy and macro F1; model sizes
+are the exported `.tflite` file sizes in KiB.
 
-| Metric | Baseline float32 | Upgraded float32 | Baseline int8 | Upgraded int8 |
+| Architecture | Float32 accuracy | Float32 macro F1 | Float32 size | Int8 accuracy | Int8 macro F1 | Int8 size | Int8 size change |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Legacy 1D CNN | 0.93* | 0.93* | 69.0 KiB | 0.93* | 0.94* | 26.2 KiB | -62.0% |
+| [Upgraded residual-SE 1D CNN](./laying_target_experiment.py) | 0.9467 | 0.9469 | 95.4 KiB | 0.9444 | 0.9445 | 49.5 KiB | -48.1% |
+| [Pure depthwise-separable CNN](./depthwise_separable_experiment.py) | 0.9311 | 0.9321 | 55.5 KiB | 0.9325 | 0.9333 | 30.8 KiB | -44.5% |
+| [CNN-GRU (4-step)](./cnn_gru_experiment.py) | 0.9460 | 0.9459 | 116.2 KiB | 0.9399 | 0.9397 | 91.3 KiB | -21.4% |
+
+Negative size change means the int8 export is smaller than its float32
+counterpart. The legacy baseline scores are rounded to two decimals in its
+saved classification reports (*); the newer runs report exact accuracy and
+macro F1. The legacy baseline is retained from its original run, so treat it
+as contextual rather than a fully controlled ablation. The upgraded,
+depthwise-separable, and CNN-GRU experiments share the same data split,
+preprocessing, seed, optimizer, loss, batch size, epoch limit, and callbacks.
+
+The upgraded residual-SE model's exact test scores are 0.9467/0.9469
+(float32 accuracy/macro F1) and 0.9444/0.9445 (int8). Its int8 export is 49.5
+KiB versus 95.4 KiB for float32. All results are empirical and may vary across
+TensorFlow versions, hardware, and dataset changes.
+
+## Full classification reports and confusion matrices
+
+The following tables reproduce the four saved official-test classification
+reports. Per-class scores are rounded to two decimals, as in the report files.
+Each confusion matrix contains counts, with true activities as rows and
+predicted activities as columns. Row/column order is the class order listed
+above.
+
+### Baseline float32
+
+Source: `final_results/float32_classification_report.txt`.
+
+| Activity | Precision | Recall | F1 | Support |
 |---|---:|---:|---:|---:|
-| Accuracy | 0.93 | 0.95 | 0.93 | 0.94 |
-| Macro F1 | 0.93 | 0.95 | 0.94 | 0.94 |
-| SITTING F1 | 0.82 | 0.86 | 0.83 | 0.85 |
-| STANDING F1 | 0.84 | 0.89 | 0.85 | 0.89 |
+| WALKING | 0.99 | 1.00 | 0.99 | 496 |
+| WALKING_UPSTAIRS | 0.98 | 0.95 | 0.97 | 471 |
+| WALKING_DOWNSTAIRS | 0.95 | 1.00 | 0.97 | 420 |
+| SITTING | 0.81 | 0.83 | 0.82 | 491 |
+| STANDING | 0.86 | 0.82 | 0.84 | 532 |
+| LAYING | 0.99 | 1.00 | 1.00 | 537 |
+| Macro average | 0.93 | 0.93 | 0.93 | 2,947 |
+| Weighted average | 0.93 | 0.93 | 0.93 | 2,947 |
 
-The upgraded float32 model achieved exact accuracy **0.9467** and macro F1
-**0.9469**. The upgraded int8 model achieved exact accuracy **0.9444** and
-macro F1 **0.9445**. The upgraded int8 TFLite file is approximately **49.5
-KiB**, compared with **95.4 KiB** for the current float32 TFLite export, a
-48.1% file-size reduction.
+Accuracy: **0.93** (2,947 samples).
 
-These are results from the current seeded training run; they are empirical
-measurements, not a guarantee of identical metrics across TensorFlow versions,
-hardware, or changes to the dataset and training process.
+| True \ Predicted | WALKING | UPSTAIRS | DOWNSTAIRS | SITTING | STANDING | LAYING |
+|---|---:|---:|---:|---:|---:|---:|
+| WALKING | 494 | 1 | 1 | 0 | 0 | 0 |
+| WALKING_UPSTAIRS | 4 | 446 | 21 | 0 | 0 | 0 |
+| WALKING_DOWNSTAIRS | 0 | 0 | 420 | 0 | 0 | 0 |
+| SITTING | 0 | 5 | 0 | 408 | 73 | 5 |
+| STANDING | 0 | 1 | 0 | 94 | 437 | 0 |
+| LAYING | 0 | 0 | 0 | 0 | 0 | 537 |
+
+### Upgraded float32
+
+Source: `final_results/upgraded_float32_classification_report.txt`.
+
+| Activity | Precision | Recall | F1 | Support |
+|---|---:|---:|---:|---:|
+| WALKING | 1.00 | 0.99 | 0.99 | 496 |
+| WALKING_UPSTAIRS | 0.99 | 0.95 | 0.97 | 471 |
+| WALKING_DOWNSTAIRS | 0.94 | 1.00 | 0.97 | 420 |
+| SITTING | 0.92 | 0.81 | 0.86 | 491 |
+| STANDING | 0.86 | 0.93 | 0.89 | 532 |
+| LAYING | 0.99 | 1.00 | 1.00 | 537 |
+| Macro average | 0.95 | 0.95 | 0.95 | 2,947 |
+| Weighted average | 0.95 | 0.95 | 0.95 | 2,947 |
+
+Accuracy: **0.95** (2,947 samples; exact accuracy 0.9467).
+
+| True \ Predicted | WALKING | UPSTAIRS | DOWNSTAIRS | SITTING | STANDING | LAYING |
+|---|---:|---:|---:|---:|---:|---:|
+| WALKING | 491 | 2 | 3 | 0 | 0 | 0 |
+| WALKING_UPSTAIRS | 0 | 447 | 24 | 0 | 0 | 0 |
+| WALKING_DOWNSTAIRS | 0 | 0 | 420 | 0 | 0 | 0 |
+| SITTING | 0 | 4 | 0 | 400 | 83 | 4 |
+| STANDING | 1 | 0 | 0 | 36 | 495 | 0 |
+| LAYING | 0 | 0 | 0 | 0 | 0 | 537 |
+
+### Baseline int8
+
+Source: `final_results/int8_classification_report.txt`.
+
+| Activity | Precision | Recall | F1 | Support |
+|---|---:|---:|---:|---:|
+| WALKING | 0.99 | 1.00 | 0.99 | 496 |
+| WALKING_UPSTAIRS | 0.98 | 0.94 | 0.96 | 471 |
+| WALKING_DOWNSTAIRS | 0.95 | 1.00 | 0.98 | 420 |
+| SITTING | 0.83 | 0.84 | 0.83 | 491 |
+| STANDING | 0.86 | 0.84 | 0.85 | 532 |
+| LAYING | 0.99 | 1.00 | 1.00 | 537 |
+| Macro average | 0.94 | 0.94 | 0.94 | 2,947 |
+| Weighted average | 0.93 | 0.93 | 0.93 | 2,947 |
+
+Accuracy: **0.93** (2,947 samples).
+
+| True \ Predicted | WALKING | UPSTAIRS | DOWNSTAIRS | SITTING | STANDING | LAYING |
+|---|---:|---:|---:|---:|---:|---:|
+| WALKING | 494 | 1 | 1 | 0 | 0 | 0 |
+| WALKING_UPSTAIRS | 5 | 445 | 20 | 1 | 0 | 0 |
+| WALKING_DOWNSTAIRS | 0 | 0 | 420 | 0 | 0 | 0 |
+| SITTING | 0 | 5 | 0 | 410 | 71 | 5 |
+| STANDING | 0 | 1 | 0 | 83 | 448 | 0 |
+| LAYING | 0 | 0 | 0 | 0 | 0 | 537 |
+
+### Upgraded int8
+
+Source: `final_results/upgraded_int8_classification_report.txt`.
+
+| Activity | Precision | Recall | F1 | Support |
+|---|---:|---:|---:|---:|
+| WALKING | 1.00 | 0.99 | 0.99 | 496 |
+| WALKING_UPSTAIRS | 0.99 | 0.95 | 0.97 | 471 |
+| WALKING_DOWNSTAIRS | 0.94 | 1.00 | 0.97 | 420 |
+| SITTING | 0.92 | 0.80 | 0.85 | 491 |
+| STANDING | 0.84 | 0.93 | 0.89 | 532 |
+| LAYING | 0.99 | 1.00 | 1.00 | 537 |
+| Macro average | 0.95 | 0.94 | 0.94 | 2,947 |
+| Weighted average | 0.95 | 0.94 | 0.94 | 2,947 |
+
+Accuracy: **0.94** (2,947 samples; exact accuracy 0.9444).
+
+| True \ Predicted | WALKING | UPSTAIRS | DOWNSTAIRS | SITTING | STANDING | LAYING |
+|---|---:|---:|---:|---:|---:|---:|
+| WALKING | 491 | 2 | 3 | 0 | 0 | 0 |
+| WALKING_UPSTAIRS | 0 | 447 | 24 | 0 | 0 | 0 |
+| WALKING_DOWNSTAIRS | 0 | 0 | 420 | 0 | 0 | 0 |
+| SITTING | 0 | 4 | 0 | 391 | 92 | 4 |
+| STANDING | 1 | 0 | 0 | 34 | 497 | 0 |
+| LAYING | 0 | 0 | 0 | 0 | 0 | 537 |
 
 ## Generated files
 
@@ -177,3 +292,147 @@ The dataset must already be extracted into `UCI HAR Dataset/`. The script
 trains the validation model, fits the final model, exports the float32 and
 upgraded int8 TFLite models, evaluates both on the official test set, and
 writes the reports and comparison artifacts.
+
+## Pure depthwise-separable comparison
+
+[`depthwise_separable_experiment.py`](./depthwise_separable_experiment.py)
+trains a second 9-channel model whose temporal convolution layers are all
+`SeparableConv1D`; it has no standard `Conv1D`, residual connection, or channel
+attention. It uses 12,019 parameters.
+
+For a fair architecture comparison, this experiment uses the same official
+UCI-HAR train/test split, subject-held-out validation split (`random_state=42`),
+per-channel `StandardScaler`, random seed, Adam learning rate, label smoothing,
+batch size, epoch limit, and early-stopping/learning-rate schedule as the
+upgraded model. Both models use all nine inertial channels. The float32 and
+fully integer int8 exports are evaluated separately on the same official test
+set; the test set is not used for model selection.
+
+Run it from the project root:
+
+```powershell
+python depthwise_separable_experiment.py
+```
+
+In the recorded run, the depthwise-separable model achieved float32 test
+accuracy **0.9311** and macro F1 **0.9321**, and int8 test accuracy **0.9325**
+and macro F1 **0.9333**. Its TFLite files are **55.5 KiB** (float32) and
+**30.8 KiB** (int8). For context, the upgraded model scored 0.9467/0.9469
+(float32 accuracy/macro F1) and 0.9444/0.9445 (int8). These measurements are
+from seeded runs and may vary across TensorFlow versions and hardware.
+
+The script writes model files, per-class CSV metrics, classification reports,
+confusion matrices, and a summary to `final_results/`, all with the
+`har_9axis_depthwise_separable_` prefix. It does not overwrite the existing
+model results or comparison artifacts.
+
+## CNN-GRU comparison
+
+[`cnn_gru_experiment.py`](./cnn_gru_experiment.py) trains a 9-channel
+CNN-GRU model: a 32-filter Conv1D layer, max pooling by 32, a 64-unit GRU,
+and a dense classifier. The fixed 4-step GRU is unrolled so TensorFlow Lite
+can convert it using built-in full-integer int8 operations. The model has
+24,934 parameters.
+
+The experiment uses the same UCI-HAR train/test split, subject-held-out
+validation split (`random_state=42`), per-channel standardization, seed,
+optimizer, loss, batch size, epoch limit, and callbacks as the other model
+experiments. Both float32 and full-int8 models are tested on the official test
+set.
+
+Run it from the project root:
+
+```powershell
+python cnn_gru_experiment.py
+```
+
+The recurrent sequence was shortened from 16 to 4 steps to limit the repeated
+operations in the unrolled GRU. This keeps the GRU width, parameter count, and
+training/evaluation protocol unchanged. In the latest recorded run, float32
+achieved **0.9460** test accuracy and **0.9459** macro F1; int8 achieved
+**0.9399** accuracy and **0.9397** macro F1. The float32 TFLite file is
+**116.2 KiB** and the int8 file is **91.3 KiB**—a **56.9%** int8 size
+reduction compared with the previous 16-step CNN-GRU export. The int8 model's
+test accuracy and macro F1 are respectively 0.31 and 0.41 percentage points
+below that earlier int8 run. Metrics are empirical and can vary across
+TensorFlow versions and hardware.
+
+The script writes both TFLite models, per-class CSV metrics, classification
+reports, confusion matrices, and a result summary under `final_results/` with
+the `har_9axis_cnn_gru_` prefix. These outputs do not overwrite the other
+experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

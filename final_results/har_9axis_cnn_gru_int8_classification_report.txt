@@ -1,0 +1,14 @@
+Official UCI HAR test classification report (int8)
+
+                    precision    recall  f1-score   support
+
+           WALKING       0.98      0.95      0.97       496
+  WALKING_UPSTAIRS       0.94      0.96      0.95       471
+WALKING_DOWNSTAIRS       0.96      0.99      0.97       420
+           SITTING       0.96      0.77      0.86       491
+          STANDING       0.83      0.97      0.90       532
+            LAYING       0.99      1.00      1.00       537
+
+          accuracy                           0.94      2947
+         macro avg       0.95      0.94      0.94      2947
+      weighted avg       0.94      0.94      0.94      2947
